@@ -2,7 +2,7 @@ import json
 import pyodbc
 from fastapi import HTTPException
 from openai import AzureOpenAI
-from backend.schemas import ShowItem
+from backend.schemas import ShowItem, ShowCreate
 
 # Fíjate que hemos cambiado las variables importadas desde config
 from backend.config import CONN_STR, AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY
@@ -30,7 +30,7 @@ def generate_query_embedding(query_text: str) -> list[float]:
         )
 
 def get_all_catalog_shows() -> list[ShowItem]:
-    """Devuelve las 50 series almacenadas en Azure SQL para la pestaña de catálogo."""
+    """Devuelve las series almacenadas en Azure SQL para la pestaña de catálogo."""
     try:
         with pyodbc.connect(CONN_STR, timeout=30) as conn:
             cursor = conn.cursor()
@@ -75,3 +75,61 @@ def search_semantic_shows_db(vector_json: str, top_k: int) -> list[ShowItem]:
             ]
     except pyodbc.Error as e:
         raise HTTPException(status_code=500, detail=f"Error en el cálculo vectorial de Azure SQL: {str(e)}")
+
+def create_show_db(show: ShowCreate) -> ShowItem:
+    """Comprueba duplicados, genera el embedding 1536D en Azure OpenAI e inserta la serie en Azure SQL."""
+    clean_title = show.title.strip()
+    clean_genre = show.genre.strip()
+    clean_synopsis = show.synopsis.strip()
+
+    # 1. Evitar duplicados antes de gastar tokens en Azure OpenAI
+    try:
+        with pyodbc.connect(CONN_STR, timeout=30) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT 1 FROM dbo.Shows WHERE LOWER(Title) = LOWER(?)",
+                (clean_title,)
+            )
+            if cursor.fetchone():
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"La serie '{clean_title}' ya existe en el catálogo."
+                )
+    except HTTPException:
+        raise
+    except pyodbc.Error as e:
+        raise HTTPException(status_code=500, detail=f"Error al verificar duplicados en Azure SQL: {str(e)}")
+
+    # 2. Data Enrichment + Embedding (1536D)
+    enriched_text = (
+        f"Título: {clean_title}. Género: {clean_genre}. "
+        f"Año: {show.release_year}. Sinopsis: {clean_synopsis}"
+    )
+    vector = generate_query_embedding(enriched_text)
+    vector_json = json.dumps(vector)
+
+    # 3. Insertar en Azure SQL y devolver el ID creado
+    try:
+        with pyodbc.connect(CONN_STR, timeout=30) as conn:
+            cursor = conn.cursor()
+            sql = """
+                INSERT INTO dbo.Shows (Title, Genre, ReleaseYear, Synopsis, EmbeddingJson)
+                OUTPUT INSERTED.ShowID
+                VALUES (?, ?, ?, ?, ?)
+            """
+            cursor.execute(
+                sql,
+                (clean_title, clean_genre, show.release_year, clean_synopsis, vector_json)
+            )
+            new_id = cursor.fetchone()[0]
+            conn.commit()
+
+            return ShowItem(
+                id=new_id,
+                title=clean_title,
+                genre=clean_genre,
+                release_year=show.release_year,
+                synopsis=clean_synopsis
+            )
+    except pyodbc.Error as e:
+        raise HTTPException(status_code=500, detail=f"Error al guardar la serie en Azure SQL: {str(e)}")

@@ -1,11 +1,12 @@
 import json
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from backend.schemas import SearchRequest, ShowItem
+from backend.schemas import SearchRequest, ShowItem, ShowCreate
 from backend.services import (
     generate_query_embedding,
     get_all_catalog_shows,
-    search_semantic_shows_db
+    search_semantic_shows_db,
+    create_show_db
 )
 
 app = FastAPI(
@@ -17,7 +18,7 @@ app = FastAPI(
 # Le damos permiso a Angular para conectarse
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:4200"], # El puerto de tu Angular
+    allow_origins=["http://localhost:4200"],  # El puerto de tu Angular
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -31,6 +32,11 @@ def health_check():
 def list_shows():
     """Obtiene todas las series añadidas en la base de datos."""
     return get_all_catalog_shows()
+
+@app.post("/api/shows", response_model=ShowItem, status_code=201)
+def create_show(show: ShowCreate):
+    """Crea una nueva serie, genera su vector en Azure OpenAI y la guarda en Azure SQL."""
+    return create_show_db(show)
 
 @app.post("/api/search", response_model=list[ShowItem])
 def semantic_search(request: SearchRequest):

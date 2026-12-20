@@ -1,6 +1,89 @@
 <div class="catalog-container">
-  <h3 class="catalog-title">📺 Catálogo Completo en Azure SQL</h3>
-  
+  <div class="catalog-header">
+    <h3 class="catalog-title">📺 Catálogo Completo en Azure SQL ({{ catalog.length }})</h3>
+    <button class="btn-add" (click)="toggleForm()">
+      {{ showForm ? '✖ Cancelar' : '+ Añadir Serie' }}
+    </button>
+  </div>
+
+  @if (successMessage) {
+    <div class="alert-success">{{ successMessage }}</div>
+  }
+
+  @if (showForm) {
+    <form class="add-show-form" (ngSubmit)="onSubmit()" #showFormRef="ngForm">
+      <h4>Nueva Serie (Vectorización automática en Azure OpenAI)</h4>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label for="title">Título *</label>
+          <input
+            id="title"
+            name="title"
+            type="text"
+            [(ngModel)]="newShow.title"
+            required
+            minlength="1"
+            maxlength="200"
+            placeholder="Ej: Severance"
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="genre">Género *</label>
+          <input
+            id="genre"
+            name="genre"
+            type="text"
+            [(ngModel)]="newShow.genre"
+            required
+            minlength="2"
+            maxlength="100"
+            placeholder="Ej: Sci-Fi Thriller"
+          />
+        </div>
+
+        <div class="form-group form-year">
+          <label for="release_year">Año *</label>
+          <input
+            id="release_year"
+            name="release_year"
+            type="number"
+            [(ngModel)]="newShow.release_year"
+            required
+            min="1950"
+            max="2030"
+          />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="synopsis">Sinopsis * (mín. 10 caracteres)</label>
+        <textarea
+          id="synopsis"
+          name="synopsis"
+          rows="3"
+          [(ngModel)]="newShow.synopsis"
+          required
+          minlength="10"
+          placeholder="Describe la trama y la vibra de la serie para generar un buen embedding..."
+        ></textarea>
+      </div>
+
+      @if (errorMessage) {
+        <div class="alert-error">{{ errorMessage }}</div>
+      }
+
+      <button
+        type="submit"
+        class="btn-submit"
+        [disabled]="showFormRef.invalid || isSubmitting"
+      >
+        {{ isSubmitting ? '⏳ Generando embedding y guardando...' : '💾 Guardar Serie' }}
+      </button>
+    </form>
+  }
+
   @if (isLoading) {
     <div class="loading">Cargando base de datos...</div>
   }

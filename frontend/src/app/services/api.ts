@@ -12,6 +12,13 @@ export interface ShowItem {
   affinity_pct?: number;
 }
 
+export interface ShowCreate {
+  title: string;
+  genre: string;
+  release_year: number;
+  synopsis: string;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -30,5 +37,10 @@ export class ApiService {
       query: queryText,
       top_k: topK
     });
+  }
+
+  // Llama al POST /api/shows
+  createShow(show: ShowCreate): Observable<ShowItem> {
+    return this.http.post<ShowItem>(`${this.baseUrl}/shows`, show);
   }
 }

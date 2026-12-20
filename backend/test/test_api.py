@@ -93,3 +93,78 @@ def test_semantic_search_openai_unavailable(mock_embedding):
     response = client.post("/api/search", json={"query": "series de crimenes"})
     assert response.status_code == 503
     assert "Azure OpenAI" in response.json()["detail"]
+
+@patch("backend.main.create_show_db")
+def test_create_show_mocked(mock_create_show):
+    """Prueba POST /api/shows simulando la inserción en Azure SQL y Azure OpenAI."""
+    mock_create_show.return_value = ShowItem(
+        id=51,
+        title="Severance",
+        genre="Sci-Fi Thriller",
+        release_year=2022,
+        synopsis="Empleados de una corporación dividen quirúrgicamente sus recuerdos laborales y personales.",
+    )
+
+    payload = {
+        "title": "Severance",
+        "genre": "Sci-Fi Thriller",
+        "release_year": 2022,
+        "synopsis": "Empleados de una corporación dividen quirúrgicamente sus recuerdos laborales y personales.",
+    }
+
+    response = client.post("/api/shows", json=payload)
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data["id"] == 51
+    assert data["title"] == "Severance"
+    assert data["affinity_pct"] is None
+    mock_create_show.assert_called_once()
+
+
+def test_create_show_validation_errors():
+    """Verifica que Pydantic rechaza años fuera de rango (1950-2030) o sinopsis muy cortas."""
+    # Sinopsis con menos de 10 caracteres (min_length=10)
+    res_short_synopsis = client.post(
+        "/api/shows",
+        json={
+            "title": "Test Show",
+            "genre": "Drama",
+            "release_year": 2023,
+            "synopsis": "Corta",
+        },
+    )
+    assert res_short_synopsis.status_code == 422
+
+    # Año fuera de rango (ge=1950, le=2030)
+    res_invalid_year = client.post(
+        "/api/shows",
+        json={
+            "title": "Test Show",
+            "genre": "Drama",
+            "release_year": 1920,
+            "synopsis": "Una sinopsis suficientemente larga para pasar la validación.",
+        },
+    )
+    assert res_invalid_year.status_code == 422
+
+@patch("backend.main.create_show_db")
+def test_create_show_duplicate_conflict(mock_create_show):
+    """Verifica que intentar crear una serie duplicada devuelve 409 Conflict."""
+    mock_create_show.side_effect = HTTPException(
+        status_code=409,
+        detail="La serie 'Dark' ya existe en el catálogo.",
+    )
+
+    response = client.post(
+        "/api/shows",
+        json={
+            "title": "Dark",
+            "genre": "Sci-Fi",
+            "release_year": 2017,
+            "synopsis": "La desaparición de un niño en un pequeño pueblo alemán.",
+        },
+    )
+
+    assert response.status_code == 409
+    assert "ya existe" in response.json()["detail"]
